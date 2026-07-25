@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Triagem de Currículos com IA</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 20px; min-height: 100vh;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #0e1116; color: #e6e9ef;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  .sub { color: #8b94a3; margin: 0 0 34px; }
+  .card {
+    background: #161b22; border: 1px solid #262c36;
+    border-radius: 14px; padding: 22px; margin-bottom: 18px;
+  }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em;
+       color: #8b94a3; margin: 0 0 16px; font-weight: 600; }
+  label { display: block; font-size: 13px; color: #8b94a3; margin-bottom: 6px; }
+  input, textarea, select {
+    width: 100%; padding: 10px 12px; margin-bottom: 14px;
+    background: #0e1116; border: 1px solid #2d343f; border-radius: 9px;
+    color: #e6e9ef; font: inherit;
+  }
+  textarea { min-height: 90px; resize: vertical; }
+  button {
+    padding: 11px 20px; border: 0; border-radius: 9px; cursor: pointer;
+    background: #3b82f6; color: #fff; font: inherit; font-weight: 600;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 14px; }
+  .row > * { flex: 1; }
+  .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .err { color: #f87171; }
+  .ok  { color: #4ade80; }
+
+  .cand {
+    display: flex; gap: 16px; align-items: flex-start;
+    padding: 16px 0; border-top: 1px solid #262c36;
+  }
+  .score {
+    flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 18px; font-weight: 700;
+    border: 2px solid currentColor;
+  }
+  .cand h3 { margin: 0 0 4px; font-size: 16px; }
+  .cand p { margin: 0 0 10px; color: #b6bdc9; font-size: 14px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { font-size: 12px; padding: 4px 9px; border-radius: 20px; }
+  .tag.up { background: rgba(74,222,128,.12); color: #4ade80; }
+  .tag.dn { background: rgba(248,113,113,.12); color: #f87171; }
+  .empty { color: #6b7280; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Triagem de Currículos com IA</h1>
+  <p class="sub">Cadastre uma vaga, envie os currículos em PDF e receba o ranking por aderência.</p>
+
+  <div class="card">
+    <h2>1 · Nova vaga</h2>
+    <label>Título</label>
+    <input id="jobTitle" placeholder="Desenvolvedor Backend Júnior" />
+    <label>Descrição e requisitos</label>
+    <textarea id="jobDesc" placeholder="Node.js, Express, PostgreSQL, APIs REST, Git..."></textarea>
+    <button id="createJob">Criar vaga</button>
+    <div class="msg" id="jobMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Enviar currículo</h2>
+    <label>Vaga</label>
+    <select id="jobSelect"></select>
+    <div class="row">
+      <div>
+        <label>Nome do candidato</label>
+        <input id="candName" placeholder="Maria Silva" />
+      </div>
+      <div>
+        <label>Currículo (PDF)</label>
+        <input id="candFile" type="file" accept="application/pdf" />
+      </div>
+    </div>
+    <button id="sendCand">Analisar com IA</button>
+    <div class="msg" id="candMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Ranking</h2>
+    <div id="ranking"><p class="empty">Selecione uma vaga para ver os candidatos.</p></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const color = (s) => (s >= 75 ? "#4ade80" : s >= 50 ? "#fbbf24" : "#f87171");
+
+async function api(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Erro na requisição.");
+  return data;
+}
+
+async function loadJobs() {
+  const jobs = await api("/api/jobs");
+  $("jobSelect").innerHTML = jobs.length
+    ? jobs.map((j) => `<option value="${j.id}">${j.title} (${j.candidates})</option>`).join("")
+    : `<option value="">Nenhuma vaga cadastrada</option>`;
+  if (jobs.length) loadRanking();
+}
+
+async function loadRanking() {
+  const id = $("jobSelect").value;
+  if (!id) return;
+  const list = await api(`/api/jobs/${id}/candidates`);
+
+  $("ranking").innerHTML = list.length
+    ? list.map((c) => `
+        <div class="cand">
+          <div class="score" style="color:${color(c.score)}">${c.score}</div>
+          <div>
+            <h3>${c.name}</h3>
+            <p>${c.summary}</p>
+            <div class="tags">
+              ${c.strengths.map((s) => `<span class="tag up">✓ ${s}</span>`).join("")}
+              ${c.gaps.map((g) => `<span class="tag dn">✕ ${g}</span>`).join("")}
+            </div>
+          </div>
+        </div>`).join("")
+    : `<p class="empty">Nenhum currículo enviado para esta vaga ainda.</p>`;
+}
+
+$("createJob").onclick = async () => {
+  const btn = $("createJob"), msg = $("jobMsg");
+  msg.className = "msg"; msg.textContent = "";
+  btn.disabled = true;
+  try {
+    await api("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: $("jobTitle").value, description: $("jobDesc").value }),
+    });
+    msg.className = "msg ok"; msg.textContent = "Vaga criada.";
+    $("jobTitle").value = ""; $("jobDesc").value = "";
+    await loadJobs();
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = e.message;
+  }
+  btn.disabled = false;
+};
+
+$("sendCand").onclick = async () => {
+  const btn = $("sendCand"), msg = $("candMsg");
+  msg.className = "msg"; msg.textContent = "Lendo o PDF e consultando a IA...";
+  btn.disabled = true;
+  try {
+    const form = new FormData();
+    form.append("name", $("candName").value);
+    form.append("resume", $("candFile").files[0]);
+    await api(`/api/jobs/${$("jobSelect").value}/candidates`, { method: "POST", body: form });
+    msg.className = "msg ok"; msg.textContent = "Currículo analisado.";
+    $("candName").value = ""; $("candFile").value = "";
+    await loadRanking();
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = e.message;
+  }
+  btn.disabled = false;
+};
+
+$("jobSelect").onchange = loadRanking;
+loadJobs();
+</script>
+</body>
+</html>
